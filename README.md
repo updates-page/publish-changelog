@@ -7,7 +7,7 @@ workflow that already cuts your release.
 - uses: updates-page/publish-changelog@v1
   with:
     token: ${{ secrets.UPDATESPAGE_TOKEN }}
-    title: ${{ github.event.release.name }}
+    title: ${{ github.event.release.name || github.event.release.tag_name }}
     content-file: notes.html
 ```
 
@@ -31,7 +31,7 @@ jobs:
         id: changelog
         with:
           token: ${{ secrets.UPDATESPAGE_TOKEN }}
-          title: ${{ github.event.release.name }}
+          title: ${{ github.event.release.name || github.event.release.tag_name }}
           content: <p>${{ github.event.release.body }}</p>
           summary: Released ${{ github.event.release.tag_name }}
 
@@ -95,7 +95,7 @@ scalars and shell quoting entirely:
 - uses: updates-page/publish-changelog@v1
   with:
     token: ${{ secrets.UPDATESPAGE_TOKEN }}
-    title: ${{ github.event.release.name }}
+    title: ${{ github.event.release.name || github.event.release.tag_name }}
     content-file: notes.html
 ```
 
@@ -115,7 +115,7 @@ Set `draft: true` if you want the entry staged for review, and pair it with the
   id: draft
   with:
     token: ${{ secrets.UPDATESPAGE_TOKEN }}
-    title: ${{ github.event.release.name }}
+    title: ${{ github.event.release.name || github.event.release.tag_name }}
     content-file: notes.html
     draft: true
 - run: echo "Review then run: updates publish ${{ steps.draft.outputs.id }}"

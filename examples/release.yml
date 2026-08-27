@@ -1,0 +1,34 @@
+# Publish a changelog entry when a GitHub release is published.
+name: Changelog
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Release bodies are Markdown; the changelog takes HTML. Convert rather
+      # than passing it through — Markdown publishes literally.
+      - name: Render release notes to HTML
+        env:
+          BODY: ${{ github.event.release.body }}
+        run: npx --yes marked --gfm -o notes.html <<< "$BODY"
+
+      - uses: updates-page/publish-changelog@v1
+        id: changelog
+        with:
+          token: ${{ secrets.UPDATESPAGE_TOKEN }}
+          title: ${{ github.event.release.name || github.event.release.tag_name }}
+          content-file: notes.html
+          summary: Released ${{ github.event.release.tag_name }}
+
+      - run: |
+          echo "### Changelog published" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.changelog.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"

@@ -65,7 +65,7 @@ the Pro plan.
 | `category-id` | — | Category to file under. Omit for the account default. |
 | `url` | — | Point the entry at an external page. |
 | `cover-image` | — | Path to a local png/jpg/gif/webp. |
-| `post-id` | — | Publish or update an existing post instead of creating one. |
+| `post-id` | — | Act on an existing post instead of creating one. With `draft: false` it publishes that post; with `draft: true` it updates it in place and leaves it a draft. |
 | `draft` | `false` | Create without publishing. |
 | `private` | `false` | Publish without listing publicly. |
 | `at` | — | Schedule for an ISO 8601 instant. Include a `Z` or offset. |

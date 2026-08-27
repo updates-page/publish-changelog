@@ -39,7 +39,9 @@ inputs:
     description: 'Path to a local png/jpg/gif/webp to use as the cover image.'
     required: false
   post-id:
-    description: 'Publish or update an existing post by id instead of creating one.'
+    description: >-
+      Act on an existing post instead of creating one. With draft false this
+      publishes it; with draft true it updates it in place, leaving it a draft.
     required: false
   draft:
     description: 'Create the post without publishing it. Default false — see the README.'
@@ -110,7 +112,12 @@ runs:
         # shell, so a body containing quotes, backticks or $( ) is inert.
         args=()
 
-        if [ "${IN_DRAFT}" = "true" ]; then
+        # `draft` always creates; there is no `updates draft <id>`. Editing an
+        # existing post without publishing it is `updates update <id>`, so
+        # post-id + draft maps there rather than being dropped on the floor.
+        if [ "${IN_DRAFT}" = "true" ] && [ -n "${IN_POST_ID}" ]; then
+          args+=(update "${IN_POST_ID}")
+        elif [ "${IN_DRAFT}" = "true" ]; then
           args+=(draft)
         else
           args+=(publish)

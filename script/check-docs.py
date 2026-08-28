@@ -93,16 +93,27 @@ for step in action.get("runs", {}).get("steps", []):
 if not any("run:" in f for f in failures):
     ok("no GitHub expressions inside run blocks")
 
-# Every input the script reads must be declared, and vice versa.
+# Declared inputs and env mappings must match in BOTH directions, across every
+# step. One direction alone misses the worse bug: drop the mapping for `title`
+# and the input keeps existing, keeps being documented, and is silently
+# ignored at runtime. Collecting from one step also missed `cli-version`,
+# which is mapped in the install step.
 declared = set(action.get("inputs", {}))
-step = action["runs"]["steps"][1]
-mapped = {re.search(r"inputs\.([\w-]+)", str(v)).group(1)
-          for v in step.get("env", {}).values() if "inputs." in str(v)}
+mapped = set()
+for step in action.get("runs", {}).get("steps", []):
+    for value in step.get("env", {}).values():
+        for name in re.findall(r"inputs\.([\w-]+)", str(value)):
+            mapped.add(name)
+
 undeclared = mapped - declared
+unmapped = declared - mapped
 if undeclared:
     fail(f"action.yml env maps inputs that are not declared: {', '.join(sorted(undeclared))}")
-else:
-    ok(f"all {len(mapped)} mapped inputs are declared")
+if unmapped:
+    fail(f"declared inputs never reach the script: {', '.join(sorted(unmapped))}\n"
+         f"       They are documented and accepted, then silently ignored.")
+if not undeclared and not unmapped:
+    ok(f"all {len(declared)} declared inputs are mapped, and vice versa")
 
 print()
 if failures:

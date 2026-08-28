@@ -37,13 +37,23 @@ jobs:
           content-file: notes.html
           draft: true
 
-      # No token, so the run must fail — but it has to fail *from the script*,
-      # having loaded and started. A workflow-level load error looks different
-      # and is what this is here to catch.
-      - name: It failed for the right reason
+      # `outcome: failure` on its own proves nothing — a load-time error, a bad
+      # expression, or a broken install all produce it, including the very
+      # regression this job exists to catch. So the failure has to be
+      # attributed: the action's FIRST step installs the CLI globally, which
+      # only happens if the action loaded and began executing. CLI present plus
+      # run failed means it got as far as the token check and refused.
+      - name: It failed from the script, not from loading
         run: |
           if [ "${{ steps.smoke.outcome }}" != "failure" ]; then
             echo "::error::Expected the tokenless run to fail, got '${{ steps.smoke.outcome }}'"
             exit 1
           fi
-          echo "Action loaded, ran, and refused the empty token."
+
+          if ! command -v updates >/dev/null; then
+            echo "::error::The action failed before installing the CLI — it did not load or start."
+            echo "::error::A GitHub expression inside a run block does this."
+            exit 1
+          fi
+
+          echo "Loaded, installed $(updates --version), reached the token check, refused."

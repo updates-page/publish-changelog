@@ -156,6 +156,23 @@ your workflow's behaviour without you choosing it.
 - [Agent tooling](https://github.com/updates-page/agent-tooling) — the skill and plugins
 - [CLI](https://github.com/updates-page/cli)
 
+## Contributing
+
+```bash
+pip install pyyaml
+python3 script/check-docs.py
+```
+
+Parses every YAML block in this README as well as `examples/`, since three of
+this repo's first review findings were the example file being right and the
+README being wrong about the same workflow — and a fourth was a README block
+that was not valid YAML at all. It also pins down the things about `action.yml`
+that fail silently: no GitHub expression inside a `run:` block, and every
+env-mapped input declared.
+
+CI runs it, and separately invokes the action against itself with no token: it
+must fail *from the script*, having loaded and started.
+
 ## Licence
 
 MIT.

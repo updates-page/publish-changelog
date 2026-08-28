@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyyaml
+      - run: python3 script/check-docs.py
+
+  # Runs the action against itself. A composite action that parses, lints and
+  # reads correctly can still be broken in ways only invocation shows — the
+  # expression-in-`run:` bug would have failed here at load time.
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render some notes
+        run: printf '<p>CI smoke test.</p>' > notes.html
+
+      - name: Invoke the action with no token
+        id: smoke
+        continue-on-error: true
+        uses: ./
+        with:
+          token: ''
+          title: CI smoke test
+          content-file: notes.html
+          draft: true
+
+      # No token, so the run must fail — but it has to fail *from the script*,
+      # having loaded and started. A workflow-level load error looks different
+      # and is what this is here to catch.
+      - name: It failed for the right reason
+        run: |
+          if [ "${{ steps.smoke.outcome }}" != "failure" ]; then
+            echo "::error::Expected the tokenless run to fail, got '${{ steps.smoke.outcome }}'"
+            exit 1
+          fi
+          echo "Action loaded, ran, and refused the empty token."

@@ -1,0 +1,180 @@
+name: 'Publish to updates.page'
+description: 'Publish or draft a changelog entry on updates.page from your release workflow.'
+author: 'updates.page'
+
+branding:
+  icon: 'radio'
+  color: 'gray-dark'
+
+inputs:
+  token:
+    description: >-
+      An updates.page API token. Always pass this from a secret
+      (`${{ secrets.UPDATESPAGE_TOKEN }}`); it reaches the CLI through the
+      environment and is never placed on a command line.
+    required: true
+  title:
+    description: 'Post title. Required unless publishing an existing draft by id.'
+    required: false
+  content:
+    description: >-
+      Post body, as an HTML fragment — NOT Markdown, which publishes literally.
+      For anything longer than a sentence prefer content-file.
+    required: false
+  content-file:
+    description: >-
+      Path to a file holding the HTML body. Takes precedence over `content`.
+      Use this for release notes: it avoids YAML and shell quoting entirely.
+    required: false
+  summary:
+    description: 'One sentence, shown in the feed and the embedded widget.'
+    required: false
+  category-id:
+    description: 'Category to file the post under. Omit to use the account default.'
+    required: false
+  url:
+    description: 'Point the entry at an external page instead of opening the post.'
+    required: false
+  cover-image:
+    description: 'Path to a local png/jpg/gif/webp to use as the cover image.'
+    required: false
+  post-id:
+    description: >-
+      Act on an existing post instead of creating one. With draft false this
+      publishes it; with draft true it updates it in place, leaving it a draft.
+    required: false
+  draft:
+    description: 'Create the post without publishing it. Default false — see the README.'
+    required: false
+    default: 'false'
+  private:
+    description: 'Publish without listing on the public changelog.'
+    required: false
+    default: 'false'
+  at:
+    description: 'Schedule for an ISO 8601 instant. Always include a Z or an offset.'
+    required: false
+  cli-version:
+    description: 'Version of @updatespage/cli to install. Pin this.'
+    required: false
+    default: '1.4.1'
+
+outputs:
+  id:
+    description: 'The id of the post that was created or updated.'
+    value: ${{ steps.run.outputs.id }}
+  url:
+    description: 'The public URL of the post, when it has one.'
+    value: ${{ steps.run.outputs.url }}
+  status:
+    description: 'The post status reported by the API: draft, scheduled or published.'
+    value: ${{ steps.run.outputs.status }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install the updates.page CLI
+      shell: bash
+      env:
+        CLI_VERSION: ${{ inputs.cli-version }}
+      run: npm install -g "@updatespage/cli@${CLI_VERSION}"
+
+    - name: Publish
+      id: run
+      shell: bash
+      env:
+        # Every input reaches the script as an environment variable rather than
+        # through ${{ }} interpolation. Interpolating directly into `run:`
+        # splices the value into the script source, so a title taken from a tag
+        # message or a PR body could execute as shell. This is the one thing in
+        # this file that must not be "simplified".
+        UPDATESPAGE_TOKEN: ${{ inputs.token }}
+        IN_TITLE: ${{ inputs.title }}
+        IN_CONTENT: ${{ inputs.content }}
+        IN_CONTENT_FILE: ${{ inputs.content-file }}
+        IN_SUMMARY: ${{ inputs.summary }}
+        IN_CATEGORY_ID: ${{ inputs.category-id }}
+        IN_URL: ${{ inputs.url }}
+        IN_COVER_IMAGE: ${{ inputs.cover-image }}
+        IN_POST_ID: ${{ inputs.post-id }}
+        IN_DRAFT: ${{ inputs.draft }}
+        IN_PRIVATE: ${{ inputs.private }}
+        IN_AT: ${{ inputs.at }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${UPDATESPAGE_TOKEN:-}" ]; then
+          # No GitHub expression markers anywhere in this script, comments
+          # included: GitHub evaluates them in `run:` before bash sees them, a
+          # backslash does not escape that, and a composite action has no
+          # `secrets` context — so such a reference is an unrecognized named
+          # value rather than the literal text you wanted to print.
+          echo "::error::No token supplied. Set this action's token input to your UPDATESPAGE_TOKEN secret." >&2
+          exit 1
+        fi
+
+        # Build the argument list as an array. Nothing is ever re-parsed by the
+        # shell, so a body containing quotes, backticks or $( ) is inert.
+        args=()
+
+        # `draft` always creates; there is no `updates draft <id>`. Editing an
+        # existing post without publishing it is `updates update <id>`, so
+        # post-id + draft maps there rather than being dropped on the floor.
+        if [ "${IN_DRAFT}" = "true" ] && [ -n "${IN_POST_ID}" ]; then
+          args+=(update "${IN_POST_ID}")
+        elif [ "${IN_DRAFT}" = "true" ]; then
+          args+=(draft)
+        else
+          args+=(publish)
+          [ -n "${IN_POST_ID}" ] && args+=("${IN_POST_ID}")
+        fi
+
+        if [ -n "${IN_CONTENT_FILE}" ]; then
+          if [ ! -f "${IN_CONTENT_FILE}" ]; then
+            echo "::error::content-file not found: ${IN_CONTENT_FILE}" >&2
+            exit 1
+          fi
+          args+=(--content "$(cat "${IN_CONTENT_FILE}")")
+        elif [ -n "${IN_CONTENT}" ]; then
+          args+=(--content "${IN_CONTENT}")
+        fi
+
+        [ -n "${IN_TITLE}" ]       && args+=(--title "${IN_TITLE}")
+        [ -n "${IN_SUMMARY}" ]     && args+=(--summary "${IN_SUMMARY}")
+        [ -n "${IN_CATEGORY_ID}" ] && args+=(--category-id "${IN_CATEGORY_ID}")
+        [ -n "${IN_URL}" ]         && args+=(--url "${IN_URL}")
+        [ -n "${IN_COVER_IMAGE}" ] && args+=(--cover-image "${IN_COVER_IMAGE}")
+        [ -n "${IN_AT}" ]          && args+=(--at "${IN_AT}")
+        [ "${IN_PRIVATE}" = "true" ] && args+=(--private)
+
+        args+=(--json)
+
+        set +e
+        out=$(updates "${args[@]}")
+        code=$?
+        set -e
+
+        # --json puts the payload on stdout whether it succeeded or not, so the
+        # failure branch has structured data to report rather than a bare code.
+        if [ $code -ne 0 ]; then
+          echo "$out" | node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+              try{const e=JSON.parse(s).error||{};
+                console.log(`::error::${e.code||"error"}: ${e.message||"failed"}${e.hint?" — "+e.hint:""}`);
+              }catch{console.log("::error::updates exited "+process.argv[1]);}
+            });' "$code" || true
+          exit $code
+        fi
+
+        echo "$out" | node -e '
+          let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+            const r=JSON.parse(s); const p=r.post||{};
+            // portal_url is the post on the changelog; override_url is set when
+            // the entry points at an external page instead. There is no "url".
+            const link=p.portal_url||p.override_url||"";
+            const status=p.status||(r.scheduled?"scheduled":"");
+            const fs=require("fs");
+            const set=(k,v)=>v!==undefined&&v!==null&&fs.appendFileSync(process.env.GITHUB_OUTPUT,`${k}=${v}\n`);
+            set("id",p.id); set("url",link); set("status",status);
+            console.log(`Post ${p.id} — ${status||"saved"}${link?" — "+link:""}`);
+          });'

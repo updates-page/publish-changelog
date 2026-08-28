@@ -27,12 +27,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Release bodies are Markdown; the changelog takes HTML. Convert — do not
+      # wrap. See "The body is HTML, not Markdown" below.
+      - name: Render release notes to HTML
+        env:
+          BODY: ${{ github.event.release.body }}
+        run: npx --yes marked@18.0.11 --gfm -o notes.html <<< "$BODY"
+
       - uses: updates-page/publish-changelog@v1
         id: changelog
         with:
           token: ${{ secrets.UPDATESPAGE_TOKEN }}
           title: ${{ github.event.release.name || github.event.release.tag_name }}
-          content: <p>${{ github.event.release.body }}</p>
+          content-file: notes.html
           summary: Released ${{ github.event.release.tag_name }}
 
       - run: echo "Published ${{ steps.changelog.outputs.url }}"
@@ -118,7 +125,7 @@ Set `draft: true` if you want the entry staged for review, and pair it with the
     title: ${{ github.event.release.name || github.event.release.tag_name }}
     content-file: notes.html
     draft: true
-- run: echo "Review then run: updates publish ${{ steps.draft.outputs.id }}"
+- run: echo "Review it, then run — updates publish ${{ steps.draft.outputs.id }}"
 ```
 
 ### Inputs are never interpolated into the shell

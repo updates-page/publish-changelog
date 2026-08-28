@@ -104,7 +104,12 @@ runs:
         set -euo pipefail
 
         if [ -z "${UPDATESPAGE_TOKEN:-}" ]; then
-          echo "::error::No token supplied. Pass token: \${{ secrets.UPDATESPAGE_TOKEN }}." >&2
+          # No GitHub expression markers anywhere in this script, comments
+          # included: GitHub evaluates them in `run:` before bash sees them, a
+          # backslash does not escape that, and a composite action has no
+          # `secrets` context — so such a reference is an unrecognized named
+          # value rather than the literal text you wanted to print.
+          echo "::error::No token supplied. Set this action's token input to your UPDATESPAGE_TOKEN secret." >&2
           exit 1
         fi
 
